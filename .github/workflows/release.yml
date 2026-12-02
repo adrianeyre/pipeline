@@ -1,12 +1,19 @@
+# A release, and a fresh deploy of the site, after every green CI run on
+# master, which includes the run for the commit created when a pull request is
+# merged. CI has already checked that commit, in parallel jobs, so nothing is
+# verified again here.
+#
+# semantic-release reads the conventional-commit messages since the last tag,
+# decides the next version, bumps package.json, writes the changelog, creates
+# the git tag and publishes the GitHub release. The site is then built, in the
+# same job, from the bumped tree and deployed to GitHub Pages. Node and pnpm
+# come from `devEngines` in package.json, as in ci.yml.
 name: Release
 
-# Runs on every push to master, which includes the commit created when a pull
-# request is merged. semantic-release reads the conventional-commit messages
-# since the last tag, decides the next version, bumps package.json, writes the
-# changelog, creates the git tag and publishes the GitHub release. The site is
-# then built from the bumped tree and deployed to GitHub Pages.
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [master]
   workflow_dispatch:
 
@@ -14,57 +21,54 @@ on:
 # of this workflow publishes the site, and a cancelled deploy would leave it
 # serving a mix of two builds.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  verify:
-    name: Verify
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: npm
-
-      - run: npm ci
-      - run: npm run format:check
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm run test
-      - run: npm run build
-
+  # Releases and builds the site in one job, so the build needs no checkout or
+  # install of its own: semantic-release leaves the bumped package.json in the
+  # working tree, and the build is made from exactly that.
   release:
-    name: Semantic release
-    needs: verify
+    name: Release and build the site
+    # Only after CI passed for a push to master (not a pull request whose head
+    # branch happens to be called master), or when started by hand.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write # create tags, commits and releases
       issues: write # comment on released issues
       pull-requests: write # comment on released PRs
-      id-token: write # provenance, if npm publishing is ever enabled
+      pages: read # Configure Pages reads the site's settings
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # semantic-release needs the full history and tags to work out the
-          # last release and the commits since.
+          # `master`, so semantic-release works on the branch itself, and it
+          # needs the full history and tags to find the last release and the
+          # commits since.
+          ref: master
           fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
-          cache: npm
+          node-version-file: package.json
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
 
       - name: Release
         env:
@@ -73,53 +77,28 @@ jobs:
           GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
           GIT_COMMITTER_NAME: github-actions[bot]
           GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
-        run: npx semantic-release
-
-  # The site is built and published here, at the end of the release, rather
-  # than from a workflow of its own. semantic-release writes the new version
-  # into package.json during the job above, so anything that builds earlier, or
-  # from the triggering commit, publishes a site built from the *previous*
-  # release's tree.
-  build-site:
-    name: Build the site
-    needs: release
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout the released commit
-        uses: actions/checkout@v7
-        with:
-          # `master`, not the commit that triggered the run: the version bump
-          # semantic-release just pushed is one commit further on, and that
-          # bump is the whole reason this job waits for the release.
-          ref: master
-
-      - name: Set up Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
+        run: pnpm exec semantic-release
 
       - name: Report the version being published
-        run: echo "Publishing version $(npm pkg get version)"
-
-      - name: Build
-        run: npm run build
+        run: echo "Publishing version $(pnpm pkg get version)"
 
       - name: Configure Pages
-        uses: actions/configure-pages@v6
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v5
+      # The bundle only: CI typechecked this commit before the release began.
+      - name: Build
+        run: pnpm exec vite build
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: dist-web
 
   deploy-site:
     name: Deploy to GitHub Pages
-    needs: build-site
+    needs: release
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       pages: write # publish the artifact
       id-token: write # the deployment's provenance token
@@ -129,4 +108,4 @@ jobs:
     steps:
       - name: Deploy
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
