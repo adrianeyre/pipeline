@@ -7,7 +7,7 @@ exports[`Draw Sprite > Should render correctly 1`] = `
     <div>
       <div
         class="game-sprite"
-        style="width: 0px; height: 0px; opacity: 1; -webkit-transform: translate3d(18px, 18px, 0); transform: translate3d(18px, 18px, 0); z-index: 6000;"
+        style="width: 0px; height: 0px; opacity: 1; transform: translate3d(18px, 18px, 0px); z-index: 6000;"
       >
         <img
           alt="sprite"
@@ -22,7 +22,7 @@ exports[`Draw Sprite > Should render correctly 1`] = `
   "container": <div>
     <div
       class="game-sprite"
-      style="width: 0px; height: 0px; opacity: 1; -webkit-transform: translate3d(18px, 18px, 0); transform: translate3d(18px, 18px, 0); z-index: 6000;"
+      style="width: 0px; height: 0px; opacity: 1; transform: translate3d(18px, 18px, 0px); z-index: 6000;"
     >
       <img
         alt="sprite"

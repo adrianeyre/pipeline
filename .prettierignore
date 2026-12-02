@@ -3,6 +3,6 @@ dist-web
 coverage
 node_modules
 CHANGELOG.md
-package-lock.json
+pnpm-lock.yaml
 src/**/__snapshots__
 src/levels
